@@ -303,6 +303,8 @@ def render_affinity(p, pl):
     c[2].button("설정", key=f"aff_set_{p}", on_click=set_affinity, args=(p,))
     c[3].button("삭제", key=f"aff_del_{p}", on_click=del_affinity, args=(p,))
 
+ render_affinity(p, pl)   #
+
 # ================= 상호작용 (기존 코드 맨 뒤에 그대로 붙여넣기) =================
 import random
 
