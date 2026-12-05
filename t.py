@@ -251,3 +251,82 @@ for tab, (p, pl) in zip(tabs, list(ss.players.items())):
                                   label_visibility="collapsed")
                 r[1].button("삭제", key=f"del_{p}_{f}", on_click=del_item, args=(p, f))
                 st.divider()
+
+# ================= 상호작용 (기존 코드 맨 뒤에 그대로 붙여넣기) =================
+import random
+
+
+def hit_chance(a, d, bonus=0):
+    """명중률: 70 + (공격자 속도 - 방어자 속도) * 5 + 보정, 5~95%"""
+    c = 70 + (get_stat(a, "speed") - get_stat(d, "speed")) * 5 + bonus
+    return max(5, min(95, c))
+
+
+def flee_chance(runner, chaser, bonus=0):
+    """도망 확률: 50 + (도망자 속도 - 추격자 속도) * 10 + 보정, 0~100%"""
+    c = 50 + (get_stat(runner, "speed") - get_stat(chaser, "speed")) * 10 + bonus
+    return max(0, min(100, c))
+
+
+def report(msg):
+    notify(msg)      # 정보바 + 변경 기록
+    st.toast(msg)    # 화면 아래쪽에서도 바로 보이게
+
+
+def do_attack():
+    an, dn, bonus = ss.atk_a, ss.atk_d, ss.atk_b
+    if an == dn or an not in ss.players or dn not in ss.players:
+        report("공격자와 대상을 서로 다르게 골라주세요")
+        return
+    a, d = ss.players[an], ss.players[dn]
+    chance = hit_chance(a, d, bonus)
+    dice = random.randint(1, 100)
+    if dice <= chance:
+        dmg = int(round(derived(a)["ATK"]))
+        d["HP"] -= dmg
+        commit()
+        msg = (f"⚔️ {an}→{dn} 명중! (명중률 {chance:g}%, 주사위 {dice}) "
+               f"{dmg} 데미지 → HP {d['HP']}/{derived(d)['max_HP']}")
+        if d["HP"] <= 0:
+            msg += " 💀 사망"
+    else:
+        msg = f"⚔️ {an}→{dn} 빗나감.. (명중률 {chance:g}%, 주사위 {dice})"
+    report(msg)
+
+
+def do_flee():
+    rn, cn, bonus = ss.fl_r, ss.fl_c, ss.fl_b
+    if rn == cn or rn not in ss.players or cn not in ss.players:
+        report("도망자와 추격자를 서로 다르게 골라주세요")
+        return
+    chance = flee_chance(ss.players[rn], ss.players[cn], bonus)
+    dice = random.randint(1, 100)
+    if dice <= chance:
+        report(f"🏃 {rn}이(가) {cn}에게서 도망쳤다! (확률 {chance:g}%, 주사위 {dice})")
+    else:
+        report(f"🏃 {rn}이(가) {cn}에게서 도망칠 수 없었다.. (확률 {chance:g}%, 주사위 {dice})")
+
+
+st.divider()
+st.header("⚔️ 상호작용")
+_names = list(ss.players)
+col_a, col_f = st.columns(2)
+
+with col_a:
+    st.subheader("공격")
+    st.selectbox("공격자", _names, key="atk_a")
+    st.selectbox("대상", _names, index=min(1, len(_names) - 1), key="atk_d")
+    st.number_input("명중 보정(±%)", value=0, step=5, key="atk_b")
+    if ss.atk_a != ss.atk_d:
+        _a, _d = ss.players[ss.atk_a], ss.players[ss.atk_d]
+        st.caption(f"예상 명중률 {hit_chance(_a, _d, ss.atk_b):g}%  |  데미지 {int(round(derived(_a)['ATK']))}")
+    st.button("공격!", on_click=do_attack, type="primary")
+
+with col_f:
+    st.subheader("도망")
+    st.selectbox("도망자", _names, key="fl_r")
+    st.selectbox("추격자", _names, index=min(1, len(_names) - 1), key="fl_c")
+    st.number_input("도망 보정(±%)", value=0, step=5, key="fl_b")
+    if ss.fl_r != ss.fl_c:
+        st.caption(f"예상 도망 확률 {flee_chance(ss.players[ss.fl_r], ss.players[ss.fl_c], ss.fl_b):g}%")
+    st.button("도망!", on_click=do_flee, type="primary")
