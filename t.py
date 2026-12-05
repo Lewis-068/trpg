@@ -495,7 +495,6 @@ def do_skill():
 
 def roll_dice():
     ss.last_roll = random.randint(1, 100)
-    report(f"🎲 확률 추첨: {ss.last_roll}")
 
 
 _names = list(ss.players)
