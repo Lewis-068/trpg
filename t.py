@@ -1,0 +1,253 @@
+import json
+import os
+
+import streamlit as st
+
+SAVE_FILE = "trpg_data.json"   # None 으로 바꾸면 파일 저장 안 함 (새로고침 시 초기화)
+
+st.set_page_config(page_title="TRPG 상태창", layout="wide")
+ss = st.session_state
+
+# ---------- 항목 정의 ----------
+# key: (라벨, 정수 여부)
+FIELDS = {
+    "strength": ("💪 힘", False), "toughness": ("🛡️ 맷집", False),
+    "speed": ("🏃 속도", False), "intelligence": ("🧠 지능", False),
+    "HP": ("❤️ HP", True), "current_energy": ("⚡ 에너지", True),
+    "stress": ("😖 스트레스", True), "temp": ("🌡️ 체온", False),
+    "speech": ("🗣️ 화술", True), "weapon": ("🗡️ 무기 공격력", False),
+}
+STATS = ["strength", "toughness", "speed", "intelligence"]      # 랭크(ABC)도 같이 표시
+LISTS = {"talent": "✨ 재능", "status": "🩹 상태", "inventory": "🎒 인벤토리"}
+
+RANKS = [(40, "Non_measurable"), (36, "X+"), (32, "X"), (28, "X-"), (25, "L+"), (22, "L"),
+         (19, "L-"), (16, "SS+"), (14, "SS"), (12, "SS-"), (10, "S+"), (8, "S"), (6, "S-"),
+         (5, "A+"), (4, "A"), (3, "A-"), (2.5, "B+"), (2, "B"), (1.5, "B-"), (1.2, "C+"),
+         (1, "C"), (0.8, "C-"), (0.5, "D+"), (0.3, "D"), (0.1, "D-"), (0, "F")]
+
+
+def get_rank(v):
+    for th, r in RANKS:
+        if v >= th:
+            return r
+    return "Error"
+
+
+# ---------- 게임 로직 (옛 코드 기반) ----------
+def new_player(talent=None):
+    return {"strength": 1, "toughness": 1, "speed": 1, "intelligence": 1,
+            "HP": 120, "current_energy": 60, "stress": 0, "temp": 36.5, "speech": 0,
+            "weapon": 0, "talent": [talent] if talent else [], "status": [], "inventory": []}
+
+
+def auto_status(p):
+    """체온으로 자동 결정되는 상태 (수동 상태 리스트와 별개)"""
+    t = p["temp"]
+    if t >= 42 or t <= 32:
+        return ["dead"]
+    if t >= 38:
+        return ["미열"]
+    if t <= 35:
+        return ["오한"]
+    return []
+
+
+def get_stat(p, stat):
+    v = p[stat]
+    for s in p["status"] + auto_status(p):
+        if s == "stun" and stat == "speed":
+            return 0
+        if s == "slow" and stat == "speed":
+            v *= 0.5
+        if s == "미열" and stat == "strength":
+            v -= 2
+        if s == "오한" and stat == "speed":
+            v -= 2
+    return max(0.1, v)
+
+
+def derived(p):
+    tough = get_stat(p, "toughness")
+    return {"max_HP": int(round(100 + tough * 20)),
+            "max_energy": int(50 + tough * 10),
+            "ATK": round(2 + get_stat(p, "strength") + p["weapon"], 2)}
+
+
+def commit():
+    """최대치 초과 보정 + 저장"""
+    for p in ss.players.values():
+        d = derived(p)
+        p["HP"] = min(p["HP"], d["max_HP"])
+        p["current_energy"] = min(p["current_energy"], d["max_energy"])
+    if SAVE_FILE:
+        with open(SAVE_FILE, "w", encoding="utf-8") as f:
+            json.dump(ss.players, f, ensure_ascii=False, indent=2)
+
+
+def notify(msg):
+    """print 대신 쓰는 정보바 메시지"""
+    ss.msg = msg
+    ss.history.insert(0, msg)
+    del ss.history[50:]
+
+
+# ---------- 초기화 ----------
+if "players" not in ss:
+    ss.players = {}
+    if SAVE_FILE and os.path.exists(SAVE_FILE):
+        with open(SAVE_FILE, encoding="utf-8") as f:
+            ss.players = json.load(f)
+        for p in ss.players.values():                      # 빠진 항목은 기본값으로 채움
+            for k, v in new_player().items():
+                p.setdefault(k, v)
+    if not ss.players:
+        ss.players = {"플레이어1": new_player()}
+    ss.msg, ss.history = "", []
+    commit()
+
+
+# ---------- 콜백 ----------
+def add_player():
+    name = ss.new_name.strip()
+    if name and name not in ss.players:
+        ss.players[name] = new_player(ss.new_talent.strip() or None)
+        commit()
+        notify(f"{name} 추가됨")
+    ss.new_name = ss.new_talent = ""
+
+
+def del_player(p):
+    ss.players.pop(p, None)
+    commit()
+    notify(f"{p} 삭제됨")
+
+
+def change(p, key, mode):
+    """mode: +1 증가, -1 감소, 0 입력값으로 직접 설정"""
+    amount = ss[f"num_{p}_{key}"]
+    pl = ss.players[p]
+    old = pl[key]
+    new = amount if mode == 0 else old + mode * amount
+    pl[key] = int(new) if FIELDS[key][1] else round(new, 2)
+    commit()
+    notify(f"{p}: {FIELDS[key][0]} {old:g} → {pl[key]:g}")
+
+
+def add_item(p, f):
+    text = ss[f"txt_{p}_{f}"].strip()
+    if text:
+        ss.players[p][f].append(text)
+        commit()
+        notify(f"{p}: {LISTS[f]}에 '{text}' 추가")
+    ss[f"txt_{p}_{f}"] = ""
+
+
+def del_item(p, f):
+    idx = ss[f"idx_{p}_{f}"]
+    items = ss.players[p][f]
+    if 0 <= idx < len(items):
+        removed = items.pop(idx)
+        commit()
+        notify(f"{p}: {LISTS[f]}에서 {idx}번 '{removed}' 삭제")
+    else:
+        notify(f"{p}: {LISTS[f]}에 {idx}번 항목이 없어요")
+
+
+# ---------- 화면 ----------
+with st.sidebar:
+    st.header("플레이어 추가")
+    st.text_input("이름", key="new_name")
+    st.text_input("재능 (선택)", key="new_talent")
+    st.button("추가", on_click=add_player)
+
+st.title("🎲 TRPG 상태창")
+
+# 정보바 (옛 코드의 print 역할)
+if ss.msg:
+    st.info(ss.msg)
+with st.expander("📜 변경 기록"):
+    for line in ss.history:
+        st.text(line)
+
+if not ss.players:
+    st.info("왼쪽에서 플레이어를 추가하세요.")
+    st.stop()
+
+tabs = st.tabs(list(ss.players))
+for tab, (p, pl) in zip(tabs, list(ss.players.items())):
+    with tab:
+        d = derived(pl)
+        all_status = pl["status"] + auto_status(pl)
+
+        # 경고 배너
+        if "dead" in all_status or pl["HP"] <= 0 or pl["stress"] >= 100:
+            st.error(f"💀 {p} 사망 조건 충족 (HP {pl['HP']}, 스트레스 {pl['stress']}, 상태 {all_status})")
+        if pl["current_energy"] <= 0:
+            st.warning("😵 에너지 0 — 기절")
+        if "stun" in all_status:
+            st.warning("💫 stun 상태 — 속도 0")
+
+        left, right = st.columns(2)
+
+        with left:
+            st.subheader("📊 능력치")
+            m = st.columns(3)
+            m[0].metric("⚔️ ATK", f"{d['ATK']:g}")
+            m[1].metric("최대 HP", d["max_HP"])
+            m[2].metric("최대 에너지", d["max_energy"])
+            st.caption("ATK·최대치는 힘/맷집/무기에서 자동 계산돼요. 값 입력 후 ＋ ／ － ／ = (직접 설정)")
+
+            for key, (label, is_int) in FIELDS.items():
+                c = st.columns([3, 2, 1, 1, 1])
+                with c[0]:
+                    if key in STATS:
+                        eff = get_stat(pl, key)
+                        diff = round(eff - pl[key], 2)
+                        st.metric(label, f"{eff:g}  [{get_rank(eff)}]",
+                                  delta=f"{diff:+g} (상태이상)" if diff else None)
+                    elif key == "HP":
+                        st.metric(label, f"{pl['HP']}/{d['max_HP']}")
+                        st.progress(max(0.0, min(1.0, pl["HP"] / d["max_HP"])))
+                    elif key == "current_energy":
+                        st.metric(label, f"{pl[key]}/{d['max_energy']}")
+                        st.progress(max(0.0, min(1.0, pl[key] / d["max_energy"])))
+                    elif key == "stress":
+                        st.metric(label, f"{pl[key]}/100")
+                        st.progress(max(0.0, min(1.0, pl[key] / 100)))
+                    elif key == "temp":
+                        st.metric(label, f"{pl[key]:.1f}°C")
+                    else:
+                        st.metric(label, f"{pl[key]:g}")
+                if is_int:
+                    c[1].number_input("값", value=1, step=1, key=f"num_{p}_{key}",
+                                      label_visibility="collapsed")
+                else:
+                    c[1].number_input("값", value=1.0, step=0.1, format="%g", key=f"num_{p}_{key}",
+                                      label_visibility="collapsed")
+                c[2].button("＋", key=f"inc_{p}_{key}", on_click=change, args=(p, key, 1))
+                c[3].button("－", key=f"dec_{p}_{key}", on_click=change, args=(p, key, -1))
+                c[4].button("=", key=f"set_{p}_{key}", on_click=change, args=(p, key, 0))
+
+            st.button("🗑 이 플레이어 삭제", key=f"delp_{p}", on_click=del_player, args=(p,))
+
+        with right:
+            for f, title in LISTS.items():
+                st.subheader(title)
+                if pl[f]:
+                    for i, it in enumerate(pl[f]):
+                        st.write(f"**{i}.** {it}")
+                else:
+                    st.caption("(비어 있음)")
+                if f == "status":
+                    auto = auto_status(pl)
+                    st.caption("인식 키워드: dead, stun, slow, 미열, 오한"
+                               + (f"  |  체온 자동 상태: {', '.join(auto)}" if auto else ""))
+                a = st.columns([4, 1])
+                a[0].text_input("추가", key=f"txt_{p}_{f}", label_visibility="collapsed",
+                                placeholder="추가할 내용")
+                a[1].button("추가", key=f"add_{p}_{f}", on_click=add_item, args=(p, f))
+                r = st.columns([4, 1])
+                r[0].number_input("삭제할 번호", min_value=0, step=1, key=f"idx_{p}_{f}",
+                                  label_visibility="collapsed")
+                r[1].button("삭제", key=f"del_{p}_{f}", on_click=del_item, args=(p, f))
+                st.divider()
