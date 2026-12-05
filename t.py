@@ -5,6 +5,11 @@ import streamlit as st
 
 SAVE_FILE = "trpg_data.json"   # None 으로 바꾸면 파일 저장 안 함 (새로고침 시 초기화)
 
+def skills_of(pl):
+    """skills가 dict가 아니면(예: 옛 데이터의 []) 빈 dict로 교정"""
+    if not isinstance(pl.get("skills"), dict):
+        pl["skills"] = {}
+    return pl["skills"]
 
 def set_affinity(p):
     t = ss[f"aff_t_{p}"].strip()
@@ -64,7 +69,7 @@ def add_skill(p, special):
     if not name:
         notify("기술 이름을 입력하세요")
         return
-    skills = ss.players[p].setdefault("skills", {})
+    skills = skills_of(ss.players[p])
     verb = "수정" if name in skills else "추가"      # 같은 이름이면 덮어쓰기
     skills[name] = sk
     commit()
@@ -78,7 +83,7 @@ def add_skill(p, special):
 
 def del_skill(p):
     name = ss.get(f"sk_del_{p}")
-    skills = ss.players[p].setdefault("skills", {})
+    skills = skills_of(ss.players[p])
     if name in skills:
         skills.pop(name)
         commit()
@@ -151,7 +156,7 @@ def get_rank(v):
 def new_player(talent=None):
     return {"strength": 1, "toughness": 1, "speed": 1, "intelligence": 1,
             "HP": 120, "current_energy": 60, "stress": 0, "temp": 36.5, "speech": 0,
-            "weapon": 0, "talent": [talent] if talent else [], "status": [], "inventory": [], "affinity": [], "skills": []}
+            "weapon": 0, "talent": [talent] if talent else [], "status": [], "inventory": [], "affinity": {}, "skills": {}}
 
 
 def auto_status(p):
