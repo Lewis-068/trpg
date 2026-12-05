@@ -252,6 +252,57 @@ for tab, (p, pl) in zip(tabs, list(ss.players.items())):
                 r[1].button("삭제", key=f"del_{p}_{f}", on_click=del_item, args=(p, f))
                 st.divider()
 
+# ============ 친밀도 시스템 ============
+# 데이터: pl["affinity"] = {"대상": "친밀도 문자열", ...}
+# 같은 대상을 다시 입력하면 값이 '덮어써짐' (수정), 없는 대상이면 새로 추가됨.
+# 기존 코드의 new_player()에 "affinity": {} 를 넣으면 깔끔하지만,
+# 안 넣어도 아래 setdefault 때문에 기존 저장 데이터와 호환돼요.
+
+
+def set_affinity(p):
+    t = ss[f"aff_t_{p}"].strip()
+    v = ss[f"aff_v_{p}"].strip()
+    if not t or not v:
+        notify("대상과 친밀도를 모두 입력하세요")
+        return
+    aff = ss.players[p].setdefault("affinity", {})
+    old = aff.get(t)
+    aff[t] = v
+    commit()
+    if old is None:
+        notify(f"{p}: {t} 친밀도 '{v}' 추가")
+    else:
+        notify(f"{p}: {t} 친밀도 '{old}' → '{v}'")
+    ss[f"aff_t_{p}"] = ss[f"aff_v_{p}"] = ""
+
+
+def del_affinity(p):
+    t = ss[f"aff_t_{p}"].strip()
+    aff = ss.players[p].setdefault("affinity", {})
+    if t in aff:
+        old = aff.pop(t)
+        commit()
+        notify(f"{p}: {t} 친밀도 '{old}' 삭제")
+    else:
+        notify(f"{p}: '{t}' 대상이 없어요")
+    ss[f"aff_t_{p}"] = ss[f"aff_v_{p}"] = ""
+
+
+def render_affinity(p, pl):
+    """탭 안(for tab 루프 내부)에서 render_affinity(p, pl) 호출"""
+    st.subheader("💞 친밀도")
+    aff = pl.setdefault("affinity", {})
+    if aff:
+        for t, v in aff.items():
+            st.write(f"**{t}** — {v}")
+    else:
+        st.caption("(비어 있음)")
+    c = st.columns([2, 2, 1, 1])
+    c[0].text_input("대상", key=f"aff_t_{p}", label_visibility="collapsed", placeholder="대상")
+    c[1].text_input("친밀도", key=f"aff_v_{p}", label_visibility="collapsed", placeholder="친밀도")
+    c[2].button("설정", key=f"aff_set_{p}", on_click=set_affinity, args=(p,))
+    c[3].button("삭제", key=f"aff_del_{p}", on_click=del_affinity, args=(p,))
+
 # ================= 상호작용 (기존 코드 맨 뒤에 그대로 붙여넣기) =================
 import random
 
