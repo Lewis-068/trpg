@@ -366,8 +366,8 @@ for tab, (p, pl) in zip(tabs, list(ss.players.items())):
                 r[1].button("삭제", key=f"del_{p}_{f}", on_click=del_item, args=(p, f))
                 st.divider()
          
-    render_affinity(p, pl)
-    render_skills(p, pl)
+        render_affinity(p, pl)
+        render_skills(p, pl)
 
 
 # ================= 상호작용 (기존 코드 맨 뒤에 그대로 붙여넣기) =================
