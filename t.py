@@ -235,7 +235,7 @@ for tab, (p, pl) in zip(tabs, list(ss.players.items())):
                 st.subheader(title)
                 if pl[f]:
                     for i, it in enumerate(pl[f]):
-                        st.write(f"**{i}.** {it}")
+                        st.write(it)
                 else:
                     st.caption("(비어 있음)")
                 if f == "status":
